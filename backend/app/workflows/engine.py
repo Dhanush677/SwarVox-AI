@@ -13,6 +13,7 @@ class WorkflowEngine:
             select(Workflow)
             .where(
                 Workflow.business_id == event.business_id,
+                Workflow.deleted_at.is_(None),
                 Workflow.trigger == event.event_type,
                 Workflow.enabled.is_(True),
             )

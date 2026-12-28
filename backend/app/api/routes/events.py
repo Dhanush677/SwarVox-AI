@@ -5,11 +5,12 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_business
+from app.api.deps import get_authenticated_business
 from app.database.session import get_db
 from app.events import EventEngine
 from app.models import Business, Event
 from app.schemas.events import EventCreate, EventIngestResponse, EventRead
+from app.services.bootstrap import ensure_demo_business
 
 router = APIRouter(prefix="/events", tags=["events"])
 
@@ -20,7 +21,6 @@ async def ingest_event(
     request: Request,
     x_swarvox_signature: str | None = Header(default=None),
     db: Session = Depends(get_db),
-    business: Business = Depends(get_current_business),
 ) -> EventIngestResponse:
     raw_body = await request.body()
     engine = EventEngine(db)
@@ -31,6 +31,9 @@ async def ingest_event(
             detail="Invalid webhook signature",
         )
 
+    # The single configured webhook secret is currently reserved for the demo
+    # integration. Resolve/bootstrap that tenant only after signature checks.
+    business = ensure_demo_business(db)
     result = engine.ingest(business, payload)
 
     return EventIngestResponse(
@@ -44,7 +47,7 @@ async def ingest_event(
 @router.get("/leads/today/count")
 def leads_today_count(
     db: Session = Depends(get_db),
-    business: Business = Depends(get_current_business),
+    business: Business = Depends(get_authenticated_business),
 ) -> dict[str, int]:
     now = datetime.now(timezone.utc)
     start_of_day = datetime.combine(
@@ -73,7 +76,7 @@ def leads_today_count(
 @router.get("/appointments/today/count")
 def appointments_today_count(
     db: Session = Depends(get_db),
-    business: Business = Depends(get_current_business),
+    business: Business = Depends(get_authenticated_business),
 ) -> dict[str, int]:
     now = datetime.now(timezone.utc)
     start_of_day = datetime.combine(
@@ -105,7 +108,7 @@ def appointments_today_count(
 @router.get("", response_model=list[EventRead])
 def list_events(
     db: Session = Depends(get_db),
-    business: Business = Depends(get_current_business),
+    business: Business = Depends(get_authenticated_business),
 ) -> list[Event]:
     return list(
         db.scalars(
@@ -121,11 +124,12 @@ def list_events(
 def get_event(
     event_id: UUID,
     db: Session = Depends(get_db),
-    business: Business = Depends(get_current_business),
+    business: Business = Depends(get_authenticated_business),
 ) -> Event:
-    event = db.get(Event, event_id)
-
-    if not event or event.business_id != business.id:
+    event = db.scalar(
+        select(Event).where(Event.id == event_id, Event.business_id == business.id)
+    )
+    if event is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Event not found",

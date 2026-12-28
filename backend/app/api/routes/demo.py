@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_business
+from app.api.deps import get_demo_business
 from app.database.session import get_db
 from app.events import EventEngine
 from app.models import Business
@@ -15,7 +15,7 @@ router = APIRouter(prefix="/demo", tags=["demo"])
 def submit_demo_lead(
     payload: LeadFormCreate,
     db: Session = Depends(get_db),
-    business: Business = Depends(get_current_business),
+    business: Business = Depends(get_demo_business),
 ) -> EventIngestResponse:
     event_payload = EventCreate(
         event_type="lead.created",

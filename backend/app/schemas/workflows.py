@@ -1,6 +1,6 @@
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -20,13 +20,17 @@ class WorkflowRead(BaseModel):
     created_at: datetime
 
 class WorkflowEnabledUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     enabled: bool
 
 class WorkflowCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     name: str = Field(min_length=1, max_length=255)
-    trigger: str = Field(min_length=1, max_length=128)
-    action: str = Field(min_length=1, max_length=64)
+    trigger: Literal["lead.created", "appointment.created"]
+    action: Literal["outbound_call"]
     agent_id: UUID | None = None
-    timing: str = Field(default="immediate", max_length=64)
+    timing: Literal["immediate"] = "immediate"
     config: dict[str, Any] = Field(default_factory=dict)
     enabled: bool = True

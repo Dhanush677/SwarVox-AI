@@ -1,35 +1,23 @@
-from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
-
-from app.api.deps import get_db
-from app.database.base import Base
-from app.database.session import engine
-from app.main import app
+from app.models import Agent
 
 
-def test_list_agents_returns_seeded_demo_agent_without_sensitive_fields():
-    connection = engine.connect()
-    Base.metadata.create_all(bind=connection)
-    session = Session(bind=connection)
+def test_list_agents_returns_only_authenticated_business_agents(authenticated_client, db_session):
+    client, _user, business, _headers = authenticated_client
+    db_session.add(
+        Agent(
+            business_id=business.id,
+            name="Owner tenant agent",
+            system_instructions="Private instructions",
+        )
+    )
+    db_session.commit()
 
-    def get_test_db():
-        yield session
+    response = client.get("/api/v1/agents")
 
-    app.dependency_overrides[get_db] = get_test_db
-    try:
-        with TestClient(app) as client:
-            response = client.get("/api/v1/agents")
+    assert response.status_code == 200
+    assert [item["name"] for item in response.json()] == ["Owner tenant agent"]
+    assert "system_instructions" not in response.text
 
-        assert response.status_code == 200
-        agents = response.json()
-        assert any(agent["name"] == "SwarVox Appointment Assistant" for agent in agents)
 
-        agent = next(agent for agent in agents if agent["name"] == "SwarVox Appointment Assistant")
-        assert "system_instructions" not in agent
-        assert "allowed_tools" not in agent
-        assert "escalation_number" not in agent
-    finally:
-        app.dependency_overrides.clear()
-        session.close()
-        Base.metadata.drop_all(bind=connection)
-        connection.close()
+def test_agents_require_authentication(client):
+    assert client.get("/api/v1/agents").status_code == 401
